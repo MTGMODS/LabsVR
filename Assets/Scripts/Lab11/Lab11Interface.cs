@@ -34,6 +34,8 @@ public sealed class Lab11Interface : MonoBehaviour
         if (playerCamera == null) playerCamera = Camera.main;
         if (mainMenu == null) CreateInterface();
         ApplyVideoRequirements();
+        mainMenu.GetComponent<TrackedDeviceGraphicRaycaster>().checkFor3DOcclusion = false;
+        informationPanel.GetComponent<TrackedDeviceGraphicRaycaster>().checkFor3DOcclusion = false;
         foreach (var ray in FindObjectsByType<XRRayInteractor>(FindObjectsInactive.Include))
         {
             // Лише звичайний промінь керує UI; телепортаційний залишається для підлоги.
@@ -141,6 +143,7 @@ public sealed class Lab11Interface : MonoBehaviour
         mainMenu.gameObject.SetActive(false);
         informationPanel.gameObject.SetActive(false);
         SetWorldInteractionBlocked(false);
+        ResumeMovement();
     }
     public void ShowProjectInfo()
     {
@@ -164,11 +167,18 @@ public sealed class Lab11Interface : MonoBehaviour
         PlaceInFront(informationPanel);
         informationPanel.gameObject.SetActive(true);
         SetWorldInteractionBlocked(true);
+        foreach (var provider in FindObjectsByType<LocomotionProvider>())
+        {
+            if (!provider.enabled) continue;
+            pausedMovement.Add(provider);
+            provider.enabled = false;
+        }
     }
     public void CloseInformation()
     {
         PlayClick();
         informationPanel.gameObject.SetActive(false);
+        ResumeMovement();
         mainMenu.gameObject.SetActive(returnToMenu);
         if (returnToMenu) PlaceInFront(mainMenu);
         else SetWorldInteractionBlocked(false);
@@ -201,8 +211,6 @@ public sealed class Lab11Interface : MonoBehaviour
         blocked = value;
         if (value)
         {
-            foreach (var provider in FindObjectsByType<LocomotionProvider>())
-                if (provider.enabled) { pausedMovement.Add(provider); provider.enabled = false; }
             foreach (var interactor in FindObjectsByType<XRBaseInteractor>())
             {
                 // Сокет продовжує утримувати вже встановлений предмет.
@@ -219,20 +227,32 @@ public sealed class Lab11Interface : MonoBehaviour
         {
             foreach (var pair in savedLayers) if (pair.Key != null) pair.Key.interactionLayers = pair.Value;
             foreach (var interactor in pausedInteractors) if (interactor != null) interactor.enabled = true;
-            foreach (var provider in pausedMovement) if (provider != null) provider.enabled = true;
-            savedLayers.Clear(); pausedMovement.Clear(); pausedInteractors.Clear();
+            savedLayers.Clear(); pausedInteractors.Clear();
         }
     }
+
+    void ResumeMovement()
+    {
+        foreach (var provider in pausedMovement)
+            if (provider != null) provider.enabled = true;
+        pausedMovement.Clear();
+    }
+
     void OnApplicationQuit() { shuttingDown = true; }
-    void OnDisable() { if (!shuttingDown && Application.isPlaying) SetWorldInteractionBlocked(false); }
+    void OnDisable()
+    {
+        if (shuttingDown || !Application.isPlaying) return;
+        SetWorldInteractionBlocked(false);
+        ResumeMovement();
+    }
     XRInputButtonReader CreatePressInput(Transform hand)
     {
         bool left = false;
         for (Transform t = hand; t != null; t = t.parent)
             if (t.name.Contains("Left")) { left = true; break; }
         string usage = left ? "LeftHand" : "RightHand";
-        var action = new InputAction("Lab11 UI Trigger " + usage, InputActionType.Button, "<XRController>{" + usage + "}/triggerPressed");
-        action.AddBinding("<XRController>{" + usage + "}/gripPressed");
+        var action = new InputAction("Lab11 UI Press " + usage, InputActionType.Button, "<XRController>{" + usage + "}/{TriggerButton}");
+        action.AddBinding("<XRController>{" + usage + "}/{GripButton}");
         action.Enable(); uiActions.Add(action);
         return new XRInputButtonReader { inputSourceMode = XRInputButtonReader.InputSourceMode.InputAction, inputActionPerformed = action, inputActionValue = action };
     }
